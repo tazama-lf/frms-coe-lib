@@ -5,7 +5,7 @@ import { validateLogConfig } from '../config/index';
 import type { ProcessorConfig } from '../config/processor.config';
 import { type LogCallback, createElasticStream } from '../helpers/logUtilities';
 import type { LogLevel } from '../helpers/proto/lumberjack/LogLevel';
-import type { LumberjackGRPCService } from './lumberjackGRPCService';
+import { LumberjackGRPCService } from './lumberjackGRPCService';
 
 const config = validateLogConfig();
 
@@ -39,6 +39,18 @@ const buildLogRecord = (message: string, serviceOperation?: string, id?: string)
   return record;
 };
 
+// Wraps the caller's callback so that a failed sidecar send is written to the
+// local logger instead of being dropped. The first callback argument is the gRPC error.
+const withLocalFallback =
+  (writeLocally: () => void, callback?: LogCallback): LogCallback =>
+  (...args: unknown[]): unknown => {
+    const [err] = args;
+    if (err) {
+      writeLocally();
+    }
+    return callback?.(...args);
+  };
+
 const createErrorFn =
   (logger: Console | Logger, grpcClient?: LumberjackGRPCService): ErrorFunc =>
   (message: string | Error, innerError?: unknown, serviceOperation?: string, id?: string, callback?: LogCallback): void => {
@@ -53,7 +65,15 @@ const createErrorFn =
     }
 
     if (grpcClient) {
-      grpcClient.log(errMessage, 'error', serviceOperation, id, callback);
+      grpcClient.log(
+        errMessage,
+        'error',
+        serviceOperation,
+        id,
+        withLocalFallback(() => {
+          logger.error(buildLogRecord(errMessage, serviceOperation, id));
+        }, callback),
+      );
     } else {
       logger.error(buildLogRecord(errMessage, serviceOperation, id));
     }
@@ -64,7 +84,15 @@ const createLogCallback = (level: LogLevel, logger: Console | Logger, grpcClient
     case 'trace':
       return (message: string, serviceOperation?: string, id?: string, callback?: LogCallback): void => {
         if (grpcClient) {
-          grpcClient.log(message, level, serviceOperation, id, callback);
+          grpcClient.log(
+            message,
+            level,
+            serviceOperation,
+            id,
+            withLocalFallback(() => {
+              logger.trace(buildLogRecord(message, serviceOperation, id));
+            }, callback),
+          );
         } else {
           logger.trace(buildLogRecord(message, serviceOperation, id));
         }
@@ -72,7 +100,15 @@ const createLogCallback = (level: LogLevel, logger: Console | Logger, grpcClient
     case 'debug':
       return (message: string, serviceOperation?: string, id?: string, callback?: LogCallback): void => {
         if (grpcClient) {
-          grpcClient.log(message, level, serviceOperation, id, callback);
+          grpcClient.log(
+            message,
+            level,
+            serviceOperation,
+            id,
+            withLocalFallback(() => {
+              logger.debug(buildLogRecord(message, serviceOperation, id));
+            }, callback),
+          );
         } else {
           logger.debug(buildLogRecord(message, serviceOperation, id));
         }
@@ -80,7 +116,15 @@ const createLogCallback = (level: LogLevel, logger: Console | Logger, grpcClient
     case 'warn':
       return (message: string, serviceOperation?: string, id?: string, callback?: LogCallback): void => {
         if (grpcClient) {
-          grpcClient.log(message, level, serviceOperation, id, callback);
+          grpcClient.log(
+            message,
+            level,
+            serviceOperation,
+            id,
+            withLocalFallback(() => {
+              logger.warn(buildLogRecord(message, serviceOperation, id));
+            }, callback),
+          );
         } else {
           logger.warn(buildLogRecord(message, serviceOperation, id));
         }
@@ -88,7 +132,15 @@ const createLogCallback = (level: LogLevel, logger: Console | Logger, grpcClient
     case 'fatal':
       return (message: string, serviceOperation?: string, id?: string, callback?: LogCallback): void => {
         if (grpcClient) {
-          grpcClient.log(message, level, serviceOperation, id, callback);
+          grpcClient.log(
+            message,
+            level,
+            serviceOperation,
+            id,
+            withLocalFallback(() => {
+              logger.error(buildLogRecord(message, serviceOperation, id));
+            }, callback),
+          );
         } else {
           // NOTE: 'fatal(...)' method is not available on a `console` logger
           logger.error(buildLogRecord(message, serviceOperation, id));
@@ -97,7 +149,15 @@ const createLogCallback = (level: LogLevel, logger: Console | Logger, grpcClient
     default:
       return (message: string, serviceOperation?: string, id?: string, callback?: LogCallback): void => {
         if (grpcClient) {
-          grpcClient.log(message, 'info', serviceOperation, id, callback);
+          grpcClient.log(
+            message,
+            'info',
+            serviceOperation,
+            id,
+            withLocalFallback(() => {
+              logger.info(buildLogRecord(message, serviceOperation, id));
+            }, callback),
+          );
         } else {
           logger.info(buildLogRecord(message, serviceOperation, id));
         }
@@ -126,6 +186,10 @@ export class LoggerService {
       this.logger = console;
     } else {
       this.logger = pino({ level: LOGLEVEL }, pinoStream());
+    }
+    // must run before the switch: the level callbacks capture the client when they are created
+    if (config.sidecarHost) {
+      this.lumberjackService = new LumberjackGRPCService(config.sidecarHost, processorConfig.functionName);
     }
     switch (config.logLevel.toLowerCase()) {
       // error > warn > info > debug > trace
