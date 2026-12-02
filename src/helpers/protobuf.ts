@@ -134,7 +134,8 @@ export const decodeMessageBuffer = (buffer: Buffer): Record<string, unknown> | u
  */
 export const createLogBuffer = (data: Record<string, unknown>): Buffer | undefined => {
   try {
-    const msg = LogMessage.create(data);
+    // fromObject converts the level name ('error') to its enum number; create() would encode it as 0
+    const msg = LogMessage.fromObject(data);
     const enc = LogMessage.encode(msg).finish() as Buffer;
     return enc;
   } catch (error) {
@@ -236,7 +237,8 @@ export const decodeConditionsBuffer = (buffer: Buffer): AccountConditionResponse
  */
 export const decodeLogBuffer = (buffer: Buffer): LogMessageType | undefined => {
   const decodedMessage = LogMessage.decode(buffer);
-  return LogMessage.toObject(decodedMessage);
+  // enums: String returns the level name ('error') instead of its enum number
+  return LogMessage.toObject(decodedMessage, { enums: String });
 };
 
 export default FRMSMessage;
