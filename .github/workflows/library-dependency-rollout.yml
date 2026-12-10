@@ -37,6 +37,7 @@ concurrency:
 
 jobs:
   rollout:
+    environment: protected
     runs-on: ubuntu-latest
     if: github.actor != 'dependabot[bot]' && github.actor != 'dependabot-preview[bot]'
     permissions:
