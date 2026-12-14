@@ -30,6 +30,11 @@ on:
     paths:
       - 'package.json'
   workflow_dispatch:
+    inputs:
+      node_version:
+        description: "Node.js version. When omitted, the NODE_VERSION org variable is used, then 24."
+        required: false
+        type: string
 
 concurrency:
   group: library-dependency-rollout-${{ github.repository }}
@@ -37,6 +42,7 @@ concurrency:
 
 jobs:
   rollout:
+    environment: protected
     runs-on: ubuntu-latest
     if: github.actor != 'dependabot[bot]' && github.actor != 'dependabot-preview[bot]'
     permissions:
@@ -105,7 +111,7 @@ jobs:
         if: steps.check_rc.outputs.skip != 'true'
         uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f  # v6.3.0
         with:
-          node-version: '22'
+          node-version: ${{ inputs.node_version || vars.NODE_VERSION || '24' }}
 
       - name: Fetch consumer catalog
         if: steps.check_rc.outputs.skip != 'true'
